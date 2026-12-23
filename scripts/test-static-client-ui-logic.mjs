@@ -1,3 +1,4 @@
+import './test-static-body-deadline.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as identityRuntime from '../public/decentralized/static-client-core.js'
