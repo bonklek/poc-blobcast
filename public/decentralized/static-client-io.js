@@ -171,6 +171,12 @@ export function responseContentLength(response, label) {
   return length
 }
 
+function cancelResponseBody(bodyOrReader) {
+  // A stream may never settle its cancellation promise; the read deadline
+  // must still be enforced. Request cancellation and consume any rejection.
+  try { void Promise.resolve(bodyOrReader?.cancel?.()).catch(() => {}) } catch { /* Best effort. */ }
+}
+
 /**
  * @param {any} response
  * @param {number} maxBytes
@@ -180,12 +186,18 @@ export function responseContentLength(response, label) {
 export async function readBoundedResponseBytes(response, maxBytes, label, { signal, timeoutMs = IO_REQUEST_TIMEOUT_MS, platform = {} } = {}) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error(`Invalid ${label} response limit`)
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error(`Invalid ${label} response timeout`)
-  const declaredLength = responseContentLength(response, label)
-  if (declaredLength != null && declaredLength > maxBytes) throw new Error(`${label} response exceeds ${maxBytes} bytes`)
+  let declaredLength
+  try {
+    declaredLength = responseContentLength(response, label)
+    if (declaredLength != null && declaredLength > maxBytes) throw new Error(`${label} response exceeds ${maxBytes} bytes`)
+  } catch (error) {
+    cancelResponseBody(response?.body)
+    throw error
+  }
   const reader = response?.body?.getReader?.()
   if (!reader) throw new Error(`${label} response cannot be read safely without a streaming body`)
   if (signal?.aborted) {
-    try { await reader.cancel() } catch { /* Best-effort cleanup after parent cancellation. */ }
+    cancelResponseBody(reader)
     throw requestAbortError()
   }
   const chunks = []
@@ -197,7 +209,7 @@ export async function readBoundedResponseBytes(response, maxBytes, label, { sign
   while (true) {
     const remainingMs = deadline - now()
     if (remainingMs <= 0) {
-      try { await reader.cancel() } catch { /* Best-effort cleanup after enforcing the deadline. */ }
+      cancelResponseBody(reader)
       throw requestTimeoutError(timeoutMs)
     }
     let timeoutId = null
@@ -214,7 +226,7 @@ export async function readBoundedResponseBytes(response, maxBytes, label, { sign
         }),
       ])
     } catch (error) {
-      try { await reader.cancel() } catch { /* Best-effort cleanup after read failure or timeout. */ }
+      cancelResponseBody(reader)
       throw error
     } finally {
       if (timeoutId != null) clearTimer(timeoutId)
@@ -223,17 +235,17 @@ export async function readBoundedResponseBytes(response, maxBytes, label, { sign
     const { done, value } = result
     if (done) break
     if (!(value instanceof Uint8Array)) {
-      try { await reader.cancel() } catch { /* Best-effort cleanup after rejecting malformed data. */ }
+      cancelResponseBody(reader)
       throw new Error(`${label} response returned a non-byte chunk`)
     }
     total += value.byteLength
     if (total > maxBytes) {
-      try { await reader.cancel() } catch { /* Best-effort cleanup after enforcing the byte bound. */ }
+      cancelResponseBody(reader)
       throw new Error(`${label} response exceeds ${maxBytes} bytes`)
     }
     chunks.push(value)
     if (chunks.length > IO_MAX_RESPONSE_CHUNKS) {
-      try { await reader.cancel() } catch { /* Best-effort cleanup after enforcing the chunk bound. */ }
+      cancelResponseBody(reader)
       throw new Error(`${label} response exceeds ${IO_MAX_RESPONSE_CHUNKS} chunks`)
     }
   }
