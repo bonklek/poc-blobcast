@@ -33,6 +33,7 @@ const checks = [
   ['static-client production smoke', ['scripts/test-static-client-production.mjs']],
   ['static-client storage denied', ['scripts/test-static-client-storage-denied.mjs']],
   ['publisher dry runs', ['scripts/test-publisher-dry-run.mjs']],
+  ['publisher once and catch-up', ['scripts/test-publisher-once.mjs']],
   ['publisher manifest selection', ['scripts/test-publisher-manifest.mjs']],
   ['publisher state bounds and migration', ['scripts/test-publisher-state-bounds.mjs']],
   ['publisher crash and exposure safety', ['scripts/test-publisher-safety.mjs']],
