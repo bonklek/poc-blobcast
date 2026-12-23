@@ -153,6 +153,12 @@ analysis, Station compilation and Cancun EVM behavior, deterministic static
 build/artifact verification, production browser-client smoke tests, publisher
 crash/budget safety, operator regressions, and a high-severity dependency audit.
 
+The pipelined publisher's `--once` submits at most one new segment and
+waits for pending confirmations; `--exit-when-caught-up` drains the available
+backlog. The slower focused loopback test
+(`node scripts/test-publisher-once-loopback.mjs`) exercises real local signing
+and KZG against a modeled delayed-receipt RPC, with no real chain or funded key.
+
 ## Common Commands
 
 ```powershell

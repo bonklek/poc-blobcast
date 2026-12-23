@@ -71,6 +71,7 @@ function usage(exitCode = 1) {
        [--max-pending 2] [--max-pending-min 1] [--max-pending-max 4] [--adaptive-pending]
        [--send-retries 8] [--retry-ms 5000]
        [--require-manifest] [--state <state.json>] [--dry-run] [--recover-state]
+       [--once] [--exit-when-caught-up]
        [--max-cost-eth 0.1] [--stream-duration-ms 3600000] [--skip-wallet-balance-check]
 
 Environment:
@@ -696,6 +697,7 @@ const maximumPayloadBytes = Math.min(maxBytes, maxBlobs * BLOB_DATA_BYTES)
     return true
   }
 
+  let submittedOnce = false
   while (true) {
     budgetBlocked = false
     if (!dryRun) await confirmSubmitted()
@@ -720,11 +722,16 @@ const maximumPayloadBytes = Math.min(maxBytes, maxBlobs * BLOB_DATA_BYTES)
     state.metrics.pendingCount = state.submitted.length
     saveState(statePath, state, { dryRun })
 
-    while (state.submitted.length < pendingLimit) {
+    while ((!once || !submittedOnce) && state.submitted.length < pendingLimit) {
       const didSubmit = await submitNext()
       if (!didSubmit) break
       submittedAny = true
-      if (once) break
+      if (once) {
+        // Re-enter the outer loop only to confirm pending work; never submit
+        // another segment after fulfilling this invocation's --once budget.
+        submittedOnce = true
+        break
+      }
     }
 
     if (budgetBlocked) {
@@ -733,6 +740,7 @@ const maximumPayloadBytes = Math.min(maxBytes, maxBlobs * BLOB_DATA_BYTES)
       continue
     }
 
+    if (once && submittedOnce && state.submitted.length === 0) break
     if ((once || exitWhenCaughtUp) && !submittedAny && state.submitted.length === 0) break
     await sleep(pollMs)
   }
