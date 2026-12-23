@@ -9,6 +9,9 @@ export async function readBoundedResponseBytes(response, { maxBytes, label = 'HT
   const maximum = positiveSafeInteger(maxBytes, 'maximum response bytes')
   const contentLength = response.headers?.get?.('content-length')
   if (contentLength && /^\d+$/.test(contentLength) && BigInt(contentLength) > BigInt(maximum)) {
+    // Rejecting from headers must also stop the underlying download.
+    // Do not wait for a potentially slow cancellation before reporting the bound.
+    void response.body?.cancel().catch(() => {})
     throw new Error(`${label} exceeds ${maximum} bytes`)
   }
   if (!response.body) return Buffer.alloc(0)
